@@ -1,0 +1,118 @@
+---
+title: "Creative Data Visualization Project"
+author: Megan Do
+format: html
+toc: true
+toc-location: left
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+#| output: false
+
+knitr::opts_chunk$set(warning = FALSE, 
+                      message = FALSE)
+
+library(magick)
+library(recolorize)
+library(colordistance)
+library(tidyverse)
+library(stringr)
+library(knitr)
+```
+
+## Introduction
+For this project, I was interested in analyzing the coloration of various coral reef fishes. I have previously used the `{colordistance}` package to analyze the coloration of a sponge-dwelling goby, *Risor ruber*, for my undergraduate research, but recently discovered the `{recolorize}` package and was curious to learn more. I thought this project would be a good gateway into doing so and familiarizing myself with it. The `{recolorize}` package is designed to generate color maps from images by assigning all of the pixels in an image to a set of discrete color bins.  
+\
+As it proved difficult to find standardized images of coral reef fishes in the literature (papers only made available the color distance matrices, not the raw images), I decided to use images provided on the GitHub of the `{colordistance}` and `{recolorize}` creator, Hannah Weller. The images are of various parrotfish species: *Scarus flavipectoralis*, *Scarus japanensis*, *Scarus psittacus*, *Scarus russeli*, and *Scarus tricolor.* I could not find any documentation in either package of the authors using these images for analyses in the package vignettes, and thus thought it would be appropriate for me to analyze them myself.
+
+Here, I aim to examine the coloration patterns of five *Scarus* species both visually and quantitatively.
+
+## Visualizing *Scarus* Coloration
+
+First, I downloaded the *Scarus* images from [https://github.com/hiweller/colordistance_examples/tree/master/Scarus](https://github.com/hiweller/colordistance_examples/tree/master/Scarus) and stored them in an "images" folder. The images are on a white background, so in order to analyze their colorations, we need to remove the background. We can do this using the `{magick}` package.
+```{r}
+# set file path
+images <- list.files("images/", full.names = TRUE)
+
+# remove the image backgrounds
+for (i in 1:length(images)) {
+  img <- image_read(images[i]) # load in the images into R
+  img_transparent <- image_transparent(img, "white", fuzz = 5) # remove the backgrounds; "fuzz = " removes pixels that are close to white
+  out_name <- paste0("output/transparent_", i, ".png") # set new image name
+  image_write(img_transparent, out_name) # save the new, transparent images in an "output" folder
+}
+```
+
+Next, we can run the `recolorize()` function to reduce the colors in the image to a set of "color centers." Essentially, the function bins all of the pixels in an image into eight clusters. If many of the colors in an image are similar to one another, the algorithm merges clusters together, resulting in a simplified color representation.
+```{r}
+# set file path to the transparent images
+images_transparent <- list.files("output/", full.names = TRUE)
+
+# make an empty list to store the results of `recolorize()`
+rc_list <- vector("list", length = length(images_transparent))
+
+# run `recolorize` on each image
+# must be done in a loop as `recolorize()` can only perform on one image at a time
+for (i in 1:length(images_transparent)) {
+  rc_list[[i]] <- recolorize(images_transparent[i], plotting = FALSE)
+}
+
+# plot all five parrotfishes with the original photo, recolorized photo, and color distribution
+layout(matrix(1:15, nrow = 3)) # set three rows that contain five images each
+par(mar = rep(0,4)) # reduce blank margins
+for (i in rc_list) {
+  plotImageArray(i$original_img) # plot original image
+  plotImageArray(recoloredImage(i)) # plot recolored image
+  plotColorPalette(i$centers, i$sizes) # plot color palette histogram
+}
+```
+This visualization shows the wide variation in coloration across only five *Scarus* species, from browns to yellows to blues to greens. 
+
+## Creating *Scarus* Stickers!
+As part of the creative visualization for this project, I wanted to make stickers of each parrotfish species with their corresponding color histograms. For this, I used my iPad to draw each color histogram in the shape of their species's silhouette. The stickers are below :)
+
+```{r}
+#| echo: false
+#| layout-nrow: 2
+knitr::include_graphics("artwork/Scarus_flavipectoralis.PNG")
+knitr::include_graphics("artwork/Scaurs_japanensis.PNG")
+knitr::include_graphics("artwork/Scarus_psittacus.PNG")
+knitr::include_graphics("artwork/Scarus_russeli.PNG")
+knitr::include_graphics("artwork/Scarus_tricolor.PNG")
+```
+
+## Quantifying *Scarus* Color Dissimilarities
+
+Lastly, we can quantify the coloration differences using the `{colordistance}` package. This again bins the colors from each parrotfish into eight color categories, the exact same ones `recolorize()` produced above.
+```{r}
+#| output: false
+ScarusList <- getHistList(images_transparent, bins=2)
+
+# add species names to the histogram list
+ names(ScarusList) <- paste(str_split_i(images, "[/_]", 2),
+                            str_split_i(images, "[/_]", 3))
+```
+```{r}
+# view a histogram
+plotHist(ScarusList$`Scarus flavipectoralis`)
+```
+
+```{r}
+# view the list containing RGB values (their coordinates) and their relative percentages (number of dots in one cube / total # of dots)
+ScarusList$`Scarus flavipectoralis`[1:8,] 
+```
+Each image has a corresponding dataframe made up of eight rows and four columns. Each row represents one of the eight color bins (blacks, reds, yellows, etc.) and the columns correspond to their RGB values and relative percentages (how much of each color category is present in an image).
+
+Now that we have our colors and color percentages of each species, we can calculate a distance matrix that compares how dissimilar each fish's coloration is from every other fish.
+```{r}
+# running the distance matrix
+col.dis <- getColorDistanceMatrix(ScarusList)
+```
+```{r}
+#| echo: false
+
+knitr::kable(col.dis)
+```
+Values closer to 0 (blue) indicate that the fishes are more similar in color whereas values closer to 1 (pink) indicate that the fishes are more different in color. From this distance matrix, we can see that *S. japanensis* and *S. tricolor* are the most color-similar species (0.100)! We also find that *S. russeli* is the most color-distinct species as it observes the highest distance values across all of the comparisons. This aligns with what we see in the photos as *S. russeli* is dominated by blue-green colors with minimal to no yellows or browns.  
